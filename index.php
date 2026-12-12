@@ -39,6 +39,8 @@ $a4 = filter_input(INPUT_GET, 'a4', FILTER_VALIDATE_INT, ['options' => ['min_ran
   #titulo { text-align:center; font-size:2.1rem; font-weight:800; letter-spacing:-.02em; margin:12px 0 4px; min-height:2.6rem; }
   #sub { text-align:center; color:var(--mut); min-height:1.3em; font-variant-numeric:tabular-nums; }
 
+  #nivel { width:120px; height:4px; border-radius:2px; background:#1c1f26; margin:8px auto 0; overflow:hidden; flex:none; visibility:hidden; }
+  #nivelBarra { height:100%; width:0; background:var(--acc); transition:width .08s; }
   #medidor { width:100%; max-width:300px; flex:none; display:block; margin:14px auto 0; }
   #btnStart { display:block; margin:6px auto 0; background:var(--acc); color:#fff; border:none; border-radius:999px;
               padding:14px 26px; font:inherit; font-weight:700; font-size:1.05rem; cursor:pointer; flex:none; }
@@ -74,6 +76,7 @@ $a4 = filter_input(INPUT_GET, 'a4', FILTER_VALIDATE_INT, ['options' => ['min_ran
 <main>
   <div id="titulo">Afinador</div>
   <div id="sub">Ligue o microfone para começar</div>
+  <div id="nivel" aria-hidden="true"><div id="nivelBarra"></div></div>
 
   <svg id="medidor" viewBox="0 0 300 150" aria-label="Medidor de afinação">
     <path d="M30 120 Q150 0 270 120" fill="none" stroke="#1c1f26" stroke-width="40" stroke-linecap="round"/>
@@ -132,6 +135,7 @@ const CORDAS = <?= json_encode($cordas, JSON_UNESCAPED_UNICODE) ?>;
 const CORDA_DROPD = <?= json_encode($cordaDropD, JSON_UNESCAPED_UNICODE) ?>;
 const A4 = <?= (int)$a4 ?>;
 const TOLERANCIA = 5; // cents considerados "afinado"
+const LIMIAR = 0.002;  // volume mínimo para tentar detetar a nota
 
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
@@ -251,6 +255,11 @@ function animar() {
 }
 requestAnimationFrame(animar);
 
+function mostrarNivel(n) {
+  $('nivelBarra').style.width = Math.min(100, Math.sqrt(n / 0.1) * 100).toFixed(0) + '%';
+  if (n >= LIMIAR && ativa === null) $('sub').textContent = 'A ouvir…';
+}
+
 function corIndicador(cor) { $('indDot').setAttribute('fill', cor); $('indHalo').setAttribute('fill', cor); }
 
 function repouso() {
@@ -284,7 +293,12 @@ function yin(data, sr) {
   for (let t = minTau; t <= maxTau; t++) {
     if (c[t] < 0.15) { while (t + 1 <= maxTau && c[t + 1] < c[t]) t++; tau = t; break; }
   }
-  if (tau < 0) return null;
+  if (tau < 0) {
+    let melhor = minTau;
+    for (let t = minTau; t <= maxTau; t++) if (c[t] < c[melhor]) melhor = t;
+    if (c[melhor] > 0.35) return null;
+    tau = melhor;
+  }
   let tauFino = tau;
   if (tau > 1 && tau < maxTau) {
     const s0 = c[tau - 1], s1 = c[tau], s2 = c[tau + 1], den = 2 * (2 * s1 - s2 - s0);
@@ -298,7 +312,9 @@ function mediana(a) { const s = [...a].sort((x, y) => x - y); return s[Math.floo
 // ---------- Ciclo principal ----------
 function analisar() {
   analyser.getFloatTimeDomainData(buf);
-  if (rms(buf) < 0.01) { historico = []; return; }
+  const nivel = rms(buf);
+  mostrarNivel(nivel);
+  if (nivel < LIMIAR) { historico = []; return; }
   const f = yin(buf, audioCtx.sampleRate);
   if (!f || f < 60 || f > 450) return;
   if (historico.length && Math.abs(cents(f, mediana(historico))) > 100) historico = [];
@@ -343,6 +359,7 @@ $('btnStart').onclick = async () => {
     buf = new Float32Array(analyser.fftSize);
     audioCtx.createMediaStreamSource(stream).connect(analyser);
     $('btnStart').style.display = 'none';
+    $('nivel').style.visibility = 'visible';
     repouso();
     setInterval(analisar, 50);
   } catch (e) {
