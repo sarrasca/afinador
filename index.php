@@ -138,8 +138,8 @@ const TOLERANCIA = 5; // cents considerados "afinado"
 const LIMIAR = 0.002;  // volume mínimo (depois do ganho) para tentar detetar a nota
 // A elétrica desligada do amplificador soa muito baixo: mais ganho e deteção mais tolerante.
 const PERFIS = {
-  acustica: { ganho: 1, yinMax: 0.35, minAmostras: 1 },
-  eletrica: { ganho: 8, yinMax: 0.45, minAmostras: 3 }
+  acustica: { ganho: 1,  limiar: 0.002,  yinMax: 0.35, minAmostras: 1 },
+  eletrica: { ganho: 25, limiar: 0.0008, yinMax: 0.55, minAmostras: 3 }
 };
 const perfil = () => PERFIS[tipo];
 
@@ -266,7 +266,7 @@ requestAnimationFrame(animar);
 
 function mostrarNivel(n) {
   $('nivelBarra').style.width = Math.min(100, Math.sqrt(n / 0.1) * 100).toFixed(0) + '%';
-  if (n >= LIMIAR && ativa === null) $('sub').textContent = 'A ouvir…';
+  if (n >= perfil().limiar && ativa === null) $('sub').textContent = 'A ouvir…';
 }
 
 function corIndicador(cor) { $('indDot').setAttribute('fill', cor); $('indHalo').setAttribute('fill', cor); }
@@ -323,7 +323,7 @@ function analisar() {
   analyser.getFloatTimeDomainData(buf);
   const nivel = rms(buf);
   mostrarNivel(nivel);
-  if (nivel < LIMIAR) { historico = []; return; }
+  if (nivel < perfil().limiar) { historico = []; return; }
   const f = yin(buf, audioCtx.sampleRate);
   if (!f || f < 60 || f > 450) return;
   if (historico.length && Math.abs(cents(f, mediana(historico))) > 100) historico = [];
@@ -363,19 +363,20 @@ $('btnStart').onclick = async () => {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     await audioCtx.resume();
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
     });
-    analyser = audioCtx.createAnalyser(); analyser.fftSize = 4096;
+    analyser = audioCtx.createAnalyser(); analyser.fftSize = 8192;
     buf = new Float32Array(analyser.fftSize);
     // filtro para a gama da guitarra (corta ruído grave e agudo) + ganho conforme o tipo de guitarra
     const passaAlto = audioCtx.createBiquadFilter(); passaAlto.type = 'highpass'; passaAlto.frequency.value = 60;
     const passaBaixo = audioCtx.createBiquadFilter(); passaBaixo.type = 'lowpass'; passaBaixo.frequency.value = 1200;
     ganhoNode = audioCtx.createGain(); ganhoNode.gain.value = perfil().ganho;
-    audioCtx.createMediaStreamSource(stream).connect(passaAlto).connect(passaBaixo).connect(ganhoNode).connect(analyser);
+    const compressor = audioCtx.createDynamicsCompressor(); compressor.threshold.value = -20; compressor.ratio.value = 12;
+    audioCtx.createMediaStreamSource(stream).connect(passaAlto).connect(passaBaixo).connect(ganhoNode).connect(compressor).connect(analyser);
     $('btnStart').style.display = 'none';
     $('nivel').style.visibility = 'visible';
     repouso();
-    setInterval(analisar, 50);
+    setInterval(analisar, 60);
   } catch (e) {
     alert('Não foi possível aceder ao microfone. A página tem de estar em HTTPS (ou localhost) e é preciso dar permissão.\n\n' + e.message);
   }
