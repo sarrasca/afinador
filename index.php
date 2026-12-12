@@ -1,30 +1,23 @@
 <?php
-// Afinador de guitarra elétrica — PHP prepara as afinações, o JavaScript ouve o microfone.
+// Afinador de guitarra — PHP prepara as cordas, o JavaScript ouve o microfone.
 
 function nomeNota(int $midi): string {
     $notas = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
     return $notas[$midi % 12] . (intdiv($midi, 12) - 1);
 }
 
-// Notas em MIDI, da 6.ª corda (mais grossa) para a 1.ª (mais fina)
-$definicoes = [
-    'standard' => ['nome' => 'Standard',        'midi' => [40, 45, 50, 55, 59, 64]],
-    'dropd'    => ['nome' => 'Drop D',          'midi' => [38, 45, 50, 55, 59, 64]],
-    'meiotom'  => ['nome' => 'Meio tom abaixo', 'midi' => [39, 44, 49, 54, 58, 63]],
-    'openg'    => ['nome' => 'Open G',          'midi' => [38, 43, 50, 55, 59, 62]],
-    'dadgad'   => ['nome' => 'DADGAD',          'midi' => [38, 45, 50, 55, 57, 62]],
-];
+// Afinação standard (E A D G B E), da 6.ª corda (mais grossa) para a 1.ª (mais fina).
+// O Drop D só baixa a 6.ª corda de E para D.
+$midiStandard = [40, 45, 50, 55, 59, 64];
+$midiDropD6   = 38;
 
-$afinacoes = [];
-foreach ($definicoes as $id => $def) {
-    $cordas = [];
-    foreach ($def['midi'] as $i => $midi) {
-        $cordas[] = ['corda' => 6 - $i, 'nota' => nomeNota($midi), 'midi' => $midi];
-    }
-    $afinacoes[$id] = ['nome' => $def['nome'], 'cordas' => $cordas];
+$cordas = [];
+foreach ($midiStandard as $i => $midi) {
+    $cordas[] = ['corda' => 6 - $i, 'nota' => nomeNota($midi), 'midi' => $midi];
 }
+$cordaDropD = ['corda' => 6, 'nota' => nomeNota($midiDropD6), 'midi' => $midiDropD6];
 
-// Lá de referência inicial (ex.: index.php?a4=442), limitado a 430–450 Hz
+// Lá de referência (ex.: index.php?a4=442), limitado a 430–450 Hz
 $a4 = filter_input(INPUT_GET, 'a4', FILTER_VALIDATE_INT, ['options' => ['min_range' => 430, 'max_range' => 450]]) ?: 440;
 ?>
 <!DOCTYPE html>
@@ -48,7 +41,7 @@ $a4 = filter_input(INPUT_GET, 'a4', FILTER_VALIDATE_INT, ['options' => ['min_ran
 
   #medidor { width:100%; max-width:300px; flex:none; display:block; margin:14px auto 0; }
   #btnStart { display:block; margin:6px auto 0; background:var(--acc); color:#fff; border:none; border-radius:999px;
-              padding:14px 26px; font:inherit; font-weight:700; font-size:1.05rem; cursor:pointer; }
+              padding:14px 26px; font:inherit; font-weight:700; font-size:1.05rem; cursor:pointer; flex:none; }
 
   #cabeca { width:100%; max-width:360px; display:block; margin:4px auto 0; flex:1 1 0; min-height:0; }
   .lbl { cursor:pointer; }
@@ -56,24 +49,25 @@ $a4 = filter_input(INPUT_GET, 'a4', FILTER_VALIDATE_INT, ['options' => ['min_ran
   .lbl text { fill:var(--txt); font-size:20px; font-weight:600; text-anchor:middle; dominant-baseline:central; pointer-events:none; }
   .lbl.ativa circle { stroke:var(--acc); }
   .lbl.afinada circle { fill:rgba(61,220,151,.22); stroke:var(--ok); }
+  .lbl.mudou text { fill:var(--off); }
   .corda { stroke:#c9ced6; transition:stroke .2s; }
   .corda.ativa { stroke:var(--acc); }
   .corda.afinada { stroke:var(--ok); }
 
-  .barra { display:flex; gap:10px; margin-top:12px; }
+  .barra { display:flex; gap:10px; margin-top:12px; flex:none; }
   .pill { background:var(--pill); border-radius:999px; height:58px; display:flex; align-items:center; justify-content:center;
-          padding:0 12px; position:relative; min-width:0; }
+          padding:0 12px; position:relative; min-width:0; gap:8px; font-size:.95rem; white-space:nowrap; }
   .pill select { appearance:none; -webkit-appearance:none; background:transparent; border:none; color:var(--txt);
-                 font:inherit; font-size:.95rem; padding-right:16px; cursor:pointer; outline:none; width:100%; min-width:0; text-overflow:ellipsis; }
+                 font:inherit; padding-right:16px; cursor:pointer; outline:none; width:100%; min-width:0; }
   .pill select option { background:#1c1f26; }
   .pill.sel::after { content:"▾"; position:absolute; right:12px; color:var(--mut); pointer-events:none; }
-  #pAfin { flex:1.3; } #pAuto { flex:none; gap:8px; } #pA4 { flex:1; }
-  .sw { position:relative; width:52px; height:30px; flex:none; }
+  #pTipo { flex:1; }
+  .sw { position:relative; width:48px; height:28px; flex:none; }
   .sw input { opacity:0; width:0; height:0; }
   .sw span { position:absolute; inset:0; background:var(--pill2); border-radius:999px; transition:background .2s; cursor:pointer; }
-  .sw span::before { content:""; position:absolute; width:24px; height:24px; left:3px; top:3px; border-radius:50%; background:#fff; transition:transform .2s; }
+  .sw span::before { content:""; position:absolute; width:22px; height:22px; left:3px; top:3px; border-radius:50%; background:#fff; transition:transform .2s; }
   .sw input:checked + span { background:var(--acc); }
-  .sw input:checked + span::before { transform:translateX(22px); }
+  .sw input:checked + span::before { transform:translateX(20px); }
 </style>
 </head>
 <body>
@@ -97,8 +91,11 @@ $a4 = filter_input(INPUT_GET, 'a4', FILTER_VALIDATE_INT, ['options' => ['min_ran
 
   <svg id="cabeca" viewBox="0 0 300 520" aria-label="Cabeça da guitarra">
     <defs>
-      <linearGradient id="gCab" x1="0" x2="1">
+      <linearGradient id="gEletrica" x1="0" x2="1">
         <stop offset="0" stop-color="#16181d"/><stop offset=".45" stop-color="#2a2e36"/><stop offset="1" stop-color="#111317"/>
+      </linearGradient>
+      <linearGradient id="gAcustica" x1="0" x2="1">
+        <stop offset="0" stop-color="#5a2e17"/><stop offset=".5" stop-color="#8a4a26"/><stop offset="1" stop-color="#55301a"/>
       </linearGradient>
       <linearGradient id="gCromo" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#f4f6f8"/><stop offset=".5" stop-color="#a9b0b9"/><stop offset="1" stop-color="#e3e7eb"/>
@@ -107,35 +104,33 @@ $a4 = filter_input(INPUT_GET, 'a4', FILTER_VALIDATE_INT, ['options' => ['min_ran
         <stop offset="0" stop-color="#3a2618"/><stop offset=".5" stop-color="#4d3321"/><stop offset="1" stop-color="#36231a"/>
       </linearGradient>
     </defs>
-    <!-- braço -->
     <rect x="118" y="430" width="64" height="95" fill="url(#gBraco)"/>
     <rect x="118" y="478" width="64" height="3" fill="#b9bec6"/>
     <circle cx="150" cy="503" r="4" fill="#e8e2d0"/>
-    <!-- cabeça (desenho original, 6 carrilhões em linha) -->
-    <path d="M120 430 L113 384 C101 300 97 205 104 128 C108 78 138 44 176 50
-             C206 55 220 82 204 104 C191 121 187 145 191 176 C197 262 188 360 182 430 Z"
-          fill="url(#gCab)" stroke="#3b414c" stroke-width="2"/>
-    <!-- pestana -->
+    <g id="madeira"></g>
     <rect x="117" y="426" width="66" height="8" rx="2" fill="#efe9da"/>
     <g id="carrilhoes"></g>
     <g id="cordas"></g>
-    <!-- guia de cordas (B e E agudo) -->
-    <rect x="141" y="236" width="18" height="6" rx="3" fill="url(#gCromo)"/>
+    <g id="extras"></g>
     <g id="botoes"></g>
   </svg>
 
   <div class="barra">
-    <div class="pill sel" id="pAfin"><select id="afinacao" aria-label="Afinação"></select></div>
-    <label class="pill" id="pAuto">Auto
-      <span class="sw"><input type="checkbox" id="auto" checked><span></span></span>
-    </label>
-    <div class="pill sel" id="pA4"><select id="a4" aria-label="Lá de referência"></select></div>
+    <div class="pill sel" id="pTipo">
+      <select id="tipo" aria-label="Tipo de guitarra">
+        <option value="eletrica">Elétrica</option>
+        <option value="acustica">Acústica</option>
+      </select>
+    </div>
+    <label class="pill">Drop D <span class="sw"><input type="checkbox" id="dropd"><span></span></span></label>
+    <label class="pill">Auto <span class="sw"><input type="checkbox" id="auto" checked><span></span></span></label>
   </div>
 </main>
 
 <script>
-const AFINACOES = <?= json_encode($afinacoes, JSON_UNESCAPED_UNICODE) ?>;
-let A4 = <?= (int)$a4 ?>;
+const CORDAS = <?= json_encode($cordas, JSON_UNESCAPED_UNICODE) ?>;
+const CORDA_DROPD = <?= json_encode($cordaDropD, JSON_UNESCAPED_UNICODE) ?>;
+const A4 = <?= (int)$a4 ?>;
 const TOLERANCIA = 5; // cents considerados "afinado"
 
 const $ = id => document.getElementById(id);
@@ -144,14 +139,39 @@ const NOMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const freqDeMidi = m => A4 * Math.pow(2, (m - 69) / 12);
 const cents = (f, alvo) => 1200 * Math.log2(f / alvo);
 
-let afinacaoAtual = 'standard', cordaManual = null, audioCtx = null, analyser = null, buf = null;
+// Preferências guardadas neste browser (se o browser deixar)
+const guardar = (k, v) => { try { localStorage.setItem('afinador.' + k, v); } catch (e) {} };
+const ler = (k, def) => { try { return localStorage.getItem('afinador.' + k) ?? def; } catch (e) { return def; } };
+
+let tipo = ler('tipo', 'eletrica'), dropD = ler('dropd', '0') === '1';
+let cordaManual = null, audioCtx = null, analyser = null, buf = null;
 let historico = [], ultimoSom = 0, ativa = null, alvoT = 0.5, atualT = 0.5;
 const afinadas = new Set();
 
-// ---------- Geometria da cabeça ----------
-const POSTE_X = 126;
-const POSTE_Y = [392, 337, 282, 227, 172, 117];            // 6.ª corda (perto da pestana) → 1.ª
-const PESTANA_X = i => 127 + i * 9.2;                       // posição de cada corda na pestana
+const cordas = () => dropD ? [CORDA_DROPD, ...CORDAS.slice(1)] : CORDAS;
+
+// ---------- Desenho das cabeças (desenhos originais) ----------
+const PESTANA_X = i => 127 + i * 9.2;   // posição de cada corda na pestana (0 = 6.ª corda)
+
+const CABECAS = {
+  // 6 carrilhões em linha, todos do lado esquerdo
+  eletrica: {
+    contorno: 'M120 430 L113 384 C101 300 97 205 104 128 C108 78 138 44 176 50 C206 55 220 82 204 104 C191 121 187 145 191 176 C197 262 188 360 182 430 Z',
+    madeira: 'url(#gEletrica)', borda: '#3b414c',
+    postes: [392, 337, 282, 227, 172, 117].map(y => ({ x: 126, y, lado: 'e' })),
+    extras: g => el('rect', { x: 141, y: 236, width: 18, height: 6, rx: 3, fill: 'url(#gCromo)' }, g) // guia de cordas
+  },
+  // 3 + 3 carrilhões
+  acustica: {
+    contorno: 'M118 430 C112 402 104 382 101 352 L93 196 C91 172 102 160 120 158 C136 156 142 174 150 174 C158 174 164 156 180 158 C198 160 209 172 207 196 L199 352 C196 382 188 402 182 430 Z',
+    madeira: 'url(#gAcustica)', borda: '#2b1608',
+    postes: [
+      { x: 116, y: 362, lado: 'e' }, { x: 113, y: 292, lado: 'e' }, { x: 110, y: 222, lado: 'e' },
+      { x: 190, y: 222, lado: 'd' }, { x: 187, y: 292, lado: 'd' }, { x: 184, y: 362, lado: 'd' }
+    ],
+    extras: () => {}
+  }
+};
 
 function el(tag, attrs, pai) {
   const e = document.createElementNS(NS, tag);
@@ -161,23 +181,34 @@ function el(tag, attrs, pai) {
 }
 
 function desenharCabeca() {
-  const car = $('carrilhoes'), cor = $('cordas'), bot = $('botoes');
-  car.innerHTML = cor.innerHTML = bot.innerHTML = '';
+  const cab = CABECAS[tipo];
+  const mad = $('madeira'), car = $('carrilhoes'), cor = $('cordas'), ext = $('extras'), bot = $('botoes');
+  [mad, car, cor, ext, bot].forEach(g => g.innerHTML = '');
+  el('path', { d: cab.contorno, fill: cab.madeira, stroke: cab.borda, 'stroke-width': 2 }, mad);
+  cab.extras(ext);
+
   cordas().forEach((c, i) => {
-    const y = POSTE_Y[i];
+    const { x, y, lado } = cab.postes[i];
+    const esq = lado === 'e';
     // carrilhão: eixo + chave cromada para fora da cabeça
-    el('rect', { x: 66, y: y - 3, width: 50, height: 6, fill: 'url(#gCromo)' }, car);
-    el('rect', { x: 52, y: y - 15, width: 22, height: 30, rx: 9, fill: 'url(#gCromo)', stroke: '#8c939c', 'stroke-width': 1 }, car);
-    el('circle', { cx: POSTE_X, cy: y, r: 9, fill: 'url(#gCromo)', stroke: '#6f7680', 'stroke-width': 1 }, car);
-    el('circle', { cx: POSTE_X, cy: y, r: 3.2, fill: '#5e646d' }, car);
+    if (esq) {
+      el('rect', { x: 66, y: y - 3, width: x - 66, height: 6, fill: 'url(#gCromo)' }, car);
+      el('rect', { x: 52, y: y - 15, width: 22, height: 30, rx: 9, fill: 'url(#gCromo)', stroke: '#8c939c', 'stroke-width': 1 }, car);
+    } else {
+      el('rect', { x, y: y - 3, width: 234 - x, height: 6, fill: 'url(#gCromo)' }, car);
+      el('rect', { x: 226, y: y - 15, width: 22, height: 30, rx: 9, fill: 'url(#gCromo)', stroke: '#8c939c', 'stroke-width': 1 }, car);
+    }
+    el('circle', { cx: x, cy: y, r: 9, fill: 'url(#gCromo)', stroke: '#6f7680', 'stroke-width': 1 }, car);
+    el('circle', { cx: x, cy: y, r: 3.2, fill: '#5e646d' }, car);
     // corda
     const largura = 2.6 - i * 0.32;
-    el('line', { x1: PESTANA_X(i), y1: 430, x2: POSTE_X + 2, y2: y, 'stroke-width': largura, class: 'corda', id: 'c' + i }, cor);
+    el('line', { x1: PESTANA_X(i), y1: 430, x2: x, y2: y, 'stroke-width': largura, class: 'corda', id: 'c' + i }, cor);
     el('line', { x1: PESTANA_X(i), y1: 430, x2: PESTANA_X(i), y2: 525, 'stroke-width': largura, class: 'corda', id: 'cb' + i }, cor);
     // botão com a nota
     const g = el('g', { class: 'lbl', id: 'b' + i, role: 'button', 'aria-label': `${c.corda}.ª corda ${c.nota}` }, bot);
-    el('circle', { cx: 28, cy: y, r: 23 }, g);
-    el('text', { x: 28, y: y }, g).textContent = c.nota.replace(/-?\d/, '');
+    const bx = esq ? 28 : 272;
+    el('circle', { cx: bx, cy: y, r: 23 }, g);
+    el('text', { x: bx, y }, g).textContent = c.nota.replace(/-?\d/, '');
     g.addEventListener('click', () => {
       cordaManual = i; $('auto').checked = false;
       tocarReferencia(freqDeMidi(c.midi)); marcar(i);
@@ -189,33 +220,33 @@ function desenharCabeca() {
 function marcar(idx) {
   cordas().forEach((_, i) => {
     const estado = (i === idx ? ' ativa' : '') + (afinadas.has(i) ? ' afinada' : '');
-    $('b' + i).setAttribute('class', 'lbl' + estado);
+    $('b' + i).setAttribute('class', 'lbl' + estado + (dropD && i === 0 ? ' mudou' : ''));
     $('c' + i).setAttribute('class', 'corda' + estado);
     $('cb' + i).setAttribute('class', 'corda' + estado);
   });
 }
 
 // ---------- Controlos ----------
-const cordas = () => AFINACOES[afinacaoAtual].cordas;
-const sel = $('afinacao');
-for (const [id, a] of Object.entries(AFINACOES)) sel.add(new Option(a.nome, id));
-sel.onchange = () => { afinacaoAtual = sel.value; cordaManual = null; afinadas.clear(); desenharCabeca(); };
+$('tipo').value = tipo;
+$('tipo').onchange = e => { tipo = e.target.value; guardar('tipo', tipo); desenharCabeca(); };
+$('dropd').checked = dropD;
+$('dropd').onchange = e => {
+  dropD = e.target.checked; guardar('dropd', dropD ? '1' : '0');
+  afinadas.delete(0); desenharCabeca();       // só a 6.ª corda muda
+};
 $('auto').onchange = e => { if (e.target.checked) cordaManual = null; marcar(ativa); };
-const selA4 = $('a4');
-for (let f = 430; f <= 450; f++) selA4.add(new Option(`${f} Hz`, f, f === A4, f === A4));
-selA4.onchange = () => { A4 = +selA4.value; afinadas.clear(); marcar(ativa); };
 desenharCabeca();
 
 // ---------- Medidor ----------
 function pontoArco(t) {                       // curva quadrática M30 120 Q150 0 270 120
   const u = 1 - t;
-  return [u * u * 30 + 2 * u * t * 150 + t * t * 270, u * u * 120 + 2 * u * t * 0 + t * t * 120];
+  return [u * u * 30 + 2 * u * t * 150 + t * t * 270, u * u * 120 + t * t * 120];
 }
 function animar() {
   atualT += (alvoT - atualT) * 0.25;
   const [x, y] = pontoArco(atualT);
   $('ind').setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
-  if (analyser && performance.now() - ultimoSom > 1500) repouso();
+  if (analyser && ativa !== null && performance.now() - ultimoSom > 1500) repouso();
   requestAnimationFrame(animar);
 }
 requestAnimationFrame(animar);
@@ -289,7 +320,7 @@ function mostrar(f) {
   ativa = idx;
   alvoT = 0.5 + Math.max(-50, Math.min(50, dc)) / 100;
   $('indNota').textContent = NOMES[((midiOuvido % 12) + 12) % 12];
-  $('sub').textContent = `${corda.corda}.ª corda · ${f.toFixed(1)} Hz · ${dc > 0 ? '+' : ''}${dc.toFixed(0)} cents`;
+  $('sub').textContent = `${corda.corda}.ª corda (${corda.nota.replace(/-?\d/, '')}) · ${f.toFixed(1)} Hz · ${dc > 0 ? '+' : ''}${dc.toFixed(0)} cents`;
 
   if (Math.abs(dc) <= TOLERANCIA) {
     $('titulo').textContent = 'Afinada!'; corIndicador('var(--ok)'); afinadas.add(idx);
