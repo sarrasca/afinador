@@ -134,7 +134,7 @@ const ler = (k, def) => { try { return localStorage.getItem('afinador.' + k) ?? 
 
 let tipo = ler('tipo', 'eletrica'), dropD = ler('dropd', '0') === '1';
 let cordaManual = null, audioCtx = null, analyser = null, buf = null, ganhoNode = null;
-let historico = [], ultimoSom = 0, ativa = null, alvoT = 0.5, atualT = 0.5, fSuave = null, estavaAfinada = false;
+let historico = [], ultimoSom = 0, ativa = null, alvoT = 0.5, atualT = 0.5, fSuave = null, estavaAfinada = false, ultimaNota = null;
 const afinadas = new Set();
 
 const cordas = () => dropD ? [CORDA_DROPD, ...CORDAS.slice(1)] : CORDAS;
@@ -306,19 +306,29 @@ function analisar() {
   const f = yin(buf, audioCtx.sampleRate);
   if (!f || f < 60 || f > F_MAX) return;
   let fl = f;
-  if (historico.length) {
-    const m = mediana(historico), c = cents(fl, m);
-    // salto de oitava (harmónico forte, comum na corda mais grossa): volta à oitava da nota que está a soar
+  // referência: leituras recentes, ou a última nota mostrada há menos de 2 s
+  const ref = historico.length ? mediana(historico)
+            : (ultimaNota && performance.now() - ultimaNota.t < 2000 ? ultimaNota.f : null);
+  if (ref) {
+    const c = cents(fl, ref);
+    // saltos para harmónicos (muito comuns na corda mais grossa): volta à nota fundamental
     if (Math.abs(c - 1200) < 60) fl /= 2;
-    else if (Math.abs(c + 1200) < 60) fl *= 2;
-    else if (Math.abs(c - 1902) < 60) fl /= 3;          // 3.º harmónico
-    if (Math.abs(cents(fl, m)) > 100) { historico = []; fSuave = null; }   // mudou mesmo de nota
+    else if (Math.abs(c - 1902) < 60) fl /= 3;
+    else if (Math.abs(c - 2400) < 60) fl /= 4;
+    else if (Math.abs(c + 1200) < 60 && historico.length) {
+      // a leitura nova é a oitava de baixo: as anteriores eram o harmónico, corrige-as
+      historico = historico.map(x => x / 2); if (fSuave) fSuave /= 2;
+    }
+    if (historico.length && Math.abs(cents(fl, mediana(historico))) > 100) { historico = []; fSuave = null; }
   }
-  historico.push(fl); if (historico.length > 9) historico.shift();
+  const grave = fl < 120;                                // corda mais grossa: mais leituras e mais suavização
+  historico.push(fl); while (historico.length > (grave ? 15 : 9)) historico.shift();
   if (historico.length < perfil().minAmostras) return;   // espera por leituras estáveis
   ultimoSom = performance.now();
   const med = mediana(historico);
-  fSuave = fSuave ? fSuave * 0.7 + med * 0.3 : med;     // suaviza as pequenas variações
+  const alfa = grave ? 0.12 : 0.3;
+  fSuave = fSuave ? fSuave * (1 - alfa) + med * alfa : med;
+  ultimaNota = { f: fSuave, t: ultimoSom };
   mostrar(fSuave);
 }
 
@@ -353,7 +363,8 @@ function mostrar(f) {
   const afinadaAgora = Math.abs(dc) <= (estavaAfinada ? TOLERANCIA + 3 : TOLERANCIA);
   estavaAfinada = afinadaAgora;
   // afinada: o indicador fica exatamente ao centro
-  alvoT = afinadaAgora ? 0.5 : 0.5 + Math.max(-50, Math.min(50, dc)) / 100;
+  const novoT = afinadaAgora ? 0.5 : 0.5 + Math.max(-50, Math.min(50, dc)) / 100;
+  if (afinadaAgora || Math.abs(novoT - alvoT) > 0.02) alvoT = novoT;
   $('indNota').textContent = nomeOuvido;
   $('sub').textContent = `${texto} · ${f.toFixed(1)} Hz · ${dc > 0 ? '+' : ''}${dc.toFixed(0)} cents`;
 
