@@ -135,6 +135,7 @@ const CORDAS = <?= json_encode($cordas, JSON_UNESCAPED_UNICODE) ?>;
 const CORDA_DROPD = <?= json_encode($cordaDropD, JSON_UNESCAPED_UNICODE) ?>;
 const A4 = <?= (int)$a4 ?>;
 const TOLERANCIA = 5; // cents considerados "afinado"
+const F_MAX = 1400;   // frequência mais alta reconhecida (cobre o 12.º traste e acima)
 const LIMIAR = 0.002;  // volume mínimo (depois do ganho) para tentar detetar a nota
 // A elétrica desligada do amplificador soa muito baixo: mais ganho e deteção mais tolerante.
 const PERFIS = {
@@ -289,7 +290,7 @@ function tocarReferencia(freq) {
 // ---------- Deteção de tom (algoritmo YIN) ----------
 function yin(data, sr) {
   const W = Math.floor(data.length / 2);
-  const minTau = Math.floor(sr / 450), maxTau = Math.min(W - 1, Math.floor(sr / 60));
+  const minTau = Math.floor(sr / F_MAX), maxTau = Math.min(W - 1, Math.floor(sr / 60));
   const d = new Float32Array(maxTau + 1);
   for (let tau = 1; tau <= maxTau; tau++) {
     let s = 0;
@@ -325,7 +326,7 @@ function analisar() {
   mostrarNivel(nivel);
   if (nivel < perfil().limiar) { historico = []; return; }
   const f = yin(buf, audioCtx.sampleRate);
-  if (!f || f < 60 || f > 450) return;
+  if (!f || f < 60 || f > F_MAX) return;
   if (historico.length && Math.abs(cents(f, mediana(historico))) > 100) historico = [];
   historico.push(f); if (historico.length > 5) historico.shift();
   if (historico.length < perfil().minAmostras) return;   // espera por leituras estáveis
@@ -333,27 +334,45 @@ function analisar() {
   mostrar(mediana(historico));
 }
 
+// distância em cents a uma nota, ignorando a oitava (−600 a +600)
+const semOitava = c => ((c % 1200) + 1800) % 1200 - 600;
+
 function mostrar(f) {
   const lista = cordas();
-  let idx = cordaManual;
-  if (idx === null) {
+  const midiOuvido = Math.round(69 + 12 * Math.log2(f / A4));
+  const nomeOuvido = NOMES[((midiOuvido % 12) + 12) % 12];
+  let idx = cordaManual, dc, texto;
+
+  if (idx !== null) {
+    // corda escolhida à mão: compara com a nota dessa corda em qualquer oitava (ex.: 12.º traste)
+    dc = semOitava(cents(f, freqDeMidi(lista[idx].midi)));
+    texto = `${lista[idx].corda}.ª corda (${lista[idx].nota.replace(/-?\d/, '')})`;
+  } else {
     idx = 0;
     lista.forEach((c, i) => { if (Math.abs(cents(f, freqDeMidi(c.midi))) < Math.abs(cents(f, freqDeMidi(lista[idx].midi)))) idx = i; });
+    dc = cents(f, freqDeMidi(lista[idx].midi));
+    texto = `${lista[idx].corda}.ª corda (${lista[idx].nota.replace(/-?\d/, '')})`;
+    if (Math.abs(dc) > 100) {
+      // não é nenhuma corda solta (ex.: nota pisada num traste): modo cromático, compara com a nota mais próxima
+      idx = -1;
+      dc = cents(f, freqDeMidi(midiOuvido));
+      texto = `Nota ${nomeOuvido}${Math.floor(midiOuvido / 12) - 1}`;
+    }
   }
-  const corda = lista[idx], dc = cents(f, freqDeMidi(corda.midi));
-  const midiOuvido = Math.round(69 + 12 * Math.log2(f / A4));
 
   ativa = idx;
   // dentro da tolerância o indicador fica exatamente ao centro
   alvoT = Math.abs(dc) <= TOLERANCIA ? 0.5 : 0.5 + Math.max(-50, Math.min(50, dc)) / 100;
-  $('indNota').textContent = NOMES[((midiOuvido % 12) + 12) % 12];
-  $('sub').textContent = `${corda.corda}.ª corda (${corda.nota.replace(/-?\d/, '')}) · ${f.toFixed(1)} Hz · ${dc > 0 ? '+' : ''}${dc.toFixed(0)} cents`;
+  $('indNota').textContent = nomeOuvido;
+  $('sub').textContent = `${texto} · ${f.toFixed(1)} Hz · ${dc > 0 ? '+' : ''}${dc.toFixed(0)} cents`;
 
   if (Math.abs(dc) <= TOLERANCIA) {
-    $('titulo').textContent = 'Afinada!'; corIndicador('var(--ok)'); afinadas.add(idx);
+    $('titulo').textContent = 'Afinada!'; corIndicador('var(--ok)');
+    if (idx >= 0) afinadas.add(idx);
   } else {
     $('titulo').textContent = dc < 0 ? (dc < -100 ? 'Muito baixa · aperte' : 'Aperte ↑') : (dc > 100 ? 'Muito alta · alivie' : 'Alivie ↓');
-    corIndicador('var(--off)'); afinadas.delete(idx);
+    corIndicador('var(--off)');
+    if (idx >= 0) afinadas.delete(idx);
   }
   marcar(idx);
 }
@@ -370,7 +389,7 @@ $('btnStart').onclick = async () => {
     buf = new Float32Array(analyser.fftSize);
     // filtro para a gama da guitarra (corta ruído grave e agudo) + ganho conforme o tipo de guitarra
     const passaAlto = audioCtx.createBiquadFilter(); passaAlto.type = 'highpass'; passaAlto.frequency.value = 60;
-    const passaBaixo = audioCtx.createBiquadFilter(); passaBaixo.type = 'lowpass'; passaBaixo.frequency.value = 1200;
+    const passaBaixo = audioCtx.createBiquadFilter(); passaBaixo.type = 'lowpass'; passaBaixo.frequency.value = 2000;
     ganhoNode = audioCtx.createGain(); ganhoNode.gain.value = perfil().ganho;
     const compressor = audioCtx.createDynamicsCompressor(); compressor.threshold.value = -20; compressor.ratio.value = 12;
     audioCtx.createMediaStreamSource(stream).connect(passaAlto).connect(passaBaixo).connect(ganhoNode).connect(compressor).connect(analyser);
