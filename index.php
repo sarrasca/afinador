@@ -135,7 +135,13 @@ const CORDAS = <?= json_encode($cordas, JSON_UNESCAPED_UNICODE) ?>;
 const CORDA_DROPD = <?= json_encode($cordaDropD, JSON_UNESCAPED_UNICODE) ?>;
 const A4 = <?= (int)$a4 ?>;
 const TOLERANCIA = 5; // cents considerados "afinado"
-const LIMIAR = 0.002;  // volume mínimo para tentar detetar a nota
+const LIMIAR = 0.002;  // volume mínimo (depois do ganho) para tentar detetar a nota
+// A elétrica desligada do amplificador soa muito baixo: mais ganho e deteção mais tolerante.
+const PERFIS = {
+  acustica: { ganho: 1, yinMax: 0.35, minAmostras: 1 },
+  eletrica: { ganho: 8, yinMax: 0.45, minAmostras: 3 }
+};
+const perfil = () => PERFIS[tipo];
 
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
@@ -148,7 +154,7 @@ const guardar = (k, v) => { try { localStorage.setItem('afinador.' + k, v); } ca
 const ler = (k, def) => { try { return localStorage.getItem('afinador.' + k) ?? def; } catch (e) { return def; } };
 
 let tipo = ler('tipo', 'eletrica'), dropD = ler('dropd', '0') === '1';
-let cordaManual = null, audioCtx = null, analyser = null, buf = null;
+let cordaManual = null, audioCtx = null, analyser = null, buf = null, ganhoNode = null;
 let historico = [], ultimoSom = 0, ativa = null, alvoT = 0.5, atualT = 0.5;
 const afinadas = new Set();
 
@@ -232,7 +238,10 @@ function marcar(idx) {
 
 // ---------- Controlos ----------
 $('tipo').value = tipo;
-$('tipo').onchange = e => { tipo = e.target.value; guardar('tipo', tipo); desenharCabeca(); };
+$('tipo').onchange = e => {
+  tipo = e.target.value; guardar('tipo', tipo); desenharCabeca();
+  if (ganhoNode) ganhoNode.gain.value = perfil().ganho;
+};
 $('dropd').checked = dropD;
 $('dropd').onchange = e => {
   dropD = e.target.checked; guardar('dropd', dropD ? '1' : '0');
@@ -296,7 +305,7 @@ function yin(data, sr) {
   if (tau < 0) {
     let melhor = minTau;
     for (let t = minTau; t <= maxTau; t++) if (c[t] < c[melhor]) melhor = t;
-    if (c[melhor] > 0.35) return null;
+    if (c[melhor] > perfil().yinMax) return null;
     tau = melhor;
   }
   let tauFino = tau;
@@ -319,6 +328,7 @@ function analisar() {
   if (!f || f < 60 || f > 450) return;
   if (historico.length && Math.abs(cents(f, mediana(historico))) > 100) historico = [];
   historico.push(f); if (historico.length > 5) historico.shift();
+  if (historico.length < perfil().minAmostras) return;   // espera por leituras estáveis
   ultimoSom = performance.now();
   mostrar(mediana(historico));
 }
@@ -357,7 +367,11 @@ $('btnStart').onclick = async () => {
     });
     analyser = audioCtx.createAnalyser(); analyser.fftSize = 4096;
     buf = new Float32Array(analyser.fftSize);
-    audioCtx.createMediaStreamSource(stream).connect(analyser);
+    // filtro para a gama da guitarra (corta ruído grave e agudo) + ganho conforme o tipo de guitarra
+    const passaAlto = audioCtx.createBiquadFilter(); passaAlto.type = 'highpass'; passaAlto.frequency.value = 60;
+    const passaBaixo = audioCtx.createBiquadFilter(); passaBaixo.type = 'lowpass'; passaBaixo.frequency.value = 1200;
+    ganhoNode = audioCtx.createGain(); ganhoNode.gain.value = perfil().ganho;
+    audioCtx.createMediaStreamSource(stream).connect(passaAlto).connect(passaBaixo).connect(ganhoNode).connect(analyser);
     $('btnStart').style.display = 'none';
     $('nivel').style.visibility = 'visible';
     repouso();
