@@ -156,7 +156,7 @@ const ler = (k, def) => { try { return localStorage.getItem('afinador.' + k) ?? 
 
 let tipo = ler('tipo', 'eletrica'), dropD = ler('dropd', '0') === '1';
 let cordaManual = null, audioCtx = null, analyser = null, buf = null, ganhoNode = null;
-let historico = [], ultimoSom = 0, ativa = null, alvoT = 0.5, atualT = 0.5;
+let historico = [], ultimoSom = 0, ativa = null, alvoT = 0.5, atualT = 0.5, fSuave = null, estavaAfinada = false;
 const afinadas = new Set();
 
 const cordas = () => dropD ? [CORDA_DROPD, ...CORDAS.slice(1)] : CORDAS;
@@ -257,7 +257,7 @@ function pontoArco(t) {                       // curva quadrática M30 120 Q150 
   return [u * u * 30 + 2 * u * t * 150 + t * t * 270, u * u * 120 + t * t * 120];
 }
 function animar() {
-  atualT += (alvoT - atualT) * 0.25;
+  atualT += (alvoT - atualT) * 0.15;
   const [x, y] = pontoArco(atualT);
   $('ind').setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
   if (analyser && ativa !== null && performance.now() - ultimoSom > 1500) repouso();
@@ -324,14 +324,24 @@ function analisar() {
   analyser.getFloatTimeDomainData(buf);
   const nivel = rms(buf);
   mostrarNivel(nivel);
-  if (nivel < perfil().limiar) { historico = []; return; }
+  if (nivel < perfil().limiar) { historico = []; fSuave = null; return; }
   const f = yin(buf, audioCtx.sampleRate);
   if (!f || f < 60 || f > F_MAX) return;
-  if (historico.length && Math.abs(cents(f, mediana(historico))) > 100) historico = [];
-  historico.push(f); if (historico.length > 5) historico.shift();
+  let fl = f;
+  if (historico.length) {
+    const m = mediana(historico), c = cents(fl, m);
+    // salto de oitava (harmónico forte, comum na corda mais grossa): volta à oitava da nota que está a soar
+    if (Math.abs(c - 1200) < 60) fl /= 2;
+    else if (Math.abs(c + 1200) < 60) fl *= 2;
+    else if (Math.abs(c - 1902) < 60) fl /= 3;          // 3.º harmónico
+    if (Math.abs(cents(fl, m)) > 100) { historico = []; fSuave = null; }   // mudou mesmo de nota
+  }
+  historico.push(fl); if (historico.length > 9) historico.shift();
   if (historico.length < perfil().minAmostras) return;   // espera por leituras estáveis
   ultimoSom = performance.now();
-  mostrar(mediana(historico));
+  const med = mediana(historico);
+  fSuave = fSuave ? fSuave * 0.7 + med * 0.3 : med;     // suaviza as pequenas variações
+  mostrar(fSuave);
 }
 
 // distância em cents a uma nota, ignorando a oitava (−600 a +600)
@@ -360,13 +370,16 @@ function mostrar(f) {
     }
   }
 
+  if (idx !== ativa) estavaAfinada = false;
   ativa = idx;
-  // dentro da tolerância o indicador fica exatamente ao centro
-  alvoT = Math.abs(dc) <= TOLERANCIA ? 0.5 : 0.5 + Math.max(-50, Math.min(50, dc)) / 100;
+  const afinadaAgora = Math.abs(dc) <= (estavaAfinada ? TOLERANCIA + 3 : TOLERANCIA);
+  estavaAfinada = afinadaAgora;
+  // afinada: o indicador fica exatamente ao centro
+  alvoT = afinadaAgora ? 0.5 : 0.5 + Math.max(-50, Math.min(50, dc)) / 100;
   $('indNota').textContent = nomeOuvido;
   $('sub').textContent = `${texto} · ${f.toFixed(1)} Hz · ${dc > 0 ? '+' : ''}${dc.toFixed(0)} cents`;
 
-  if (Math.abs(dc) <= TOLERANCIA) {
+  if (afinadaAgora) {
     $('titulo').textContent = 'Afinada!'; corIndicador('var(--ok)');
     if (idx >= 0) afinadas.add(idx);
   } else {
