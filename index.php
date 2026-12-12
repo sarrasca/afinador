@@ -344,7 +344,8 @@ function mostrar(f) {
   const midiOuvido = Math.round(69 + 12 * Math.log2(f / A4));
 
   ativa = idx;
-  alvoT = 0.5 + Math.max(-50, Math.min(50, dc)) / 100;
+  // dentro da tolerância o indicador fica exatamente ao centro
+  alvoT = Math.abs(dc) <= TOLERANCIA ? 0.5 : 0.5 + Math.max(-50, Math.min(50, dc)) / 100;
   $('indNota').textContent = NOMES[((midiOuvido % 12) + 12) % 12];
   $('sub').textContent = `${corda.corda}.ª corda (${corda.nota.replace(/-?\d/, '')}) · ${f.toFixed(1)} Hz · ${dc > 0 ? '+' : ''}${dc.toFixed(0)} cents`;
 
